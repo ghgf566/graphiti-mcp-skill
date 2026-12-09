@@ -110,7 +110,23 @@
 - v8–v11：經兩次全圖健檢的修訂。
 - v12：2026-12-08T00:06:04+08:00 交付。
 
-## v19 — 2026-12-09
+## v20 — 2026-12-09
+
+**新增**
+- `write-protocol.md` 第八節「修正既有邊」：`add_triplet` 對 (source, target, relation) 去重，既有邊還在時重建不會生效，必須先刪再建；重建會丟失 `valid_at`，把原日期寫進 `fact` 文字可由抽取還原；`delete_entity_edge` 可安全重跑；改名與刪實體不可行，只能靠摘要標明與孤立。
+- `tools.md`：對應三條工具行為。
+
+**依據（qlab_memory，2026-12-09，清理 v19 記錄的殘留問題）**
+
+清除動作後回讀：自環 17→**0**、快照計數事實 7→**0**、四元組重複 **0**、`invalid_at` 非空回到基線 **9**（誤標的那條已移除）、`DOCUMENTED_VERSION` 維持 14 條無重複、事實邊 263→**247**。
+
+- 刪除 19 條邊：7 條群組快照計數、6 條 `HAS_COMMIT_ID` 自環（刪除前逐條確認 commit ID 已在各版本摘要中）、`CREATED_AT`／`STORED_DATA_SIZE`／`HAS_STATUS_ON_ADD_MEMORY`／`INSTALLED_AT` 四條自環、1 條掛錯節點的 `HAS_FILE`（Windows 路徑節點承載本機 Linux 的 SKILL.md 雜湊）、1 條被誤標失效的 Windows `LOCATED_AT`。
+- 重建 3 條邊：`v18 --INSTALLED_AT--> /var/minis/skills/graphiti-mcp/`、`v18 --HAS_FILE--> /var/minis/skills/graphiti-mcp/SKILL.md`、`Graphiti 技能 --LOCATED_AT--> C:\Users\User\.codex\...`（fact 文字寫明自 2026-12-07T17:43:18+08:00 起、與本機安裝並存未被取代）。
+- 摘要標明 8 個節點：v13–v18 加上「【正規名稱】graphiti-mcp skill vNN」說明命名斷裂與別名 equivalence；倉庫節點補建立時間與公開狀態；`skilltest_v17` 標明不是 artefact、為失敗的隔離測試群組、保留理由。
+
+**本小姐在此輪又犯一次同一條錯**：`add_triplet` 呼叫出現 traceback 後未先回讀就重跑，做出第二條完全相同的 `LOCATED_AT`（已刪）。這是 v19 才剛寫進規則的東西，寫完下一輪就違反。教訓已強化為：中斷後**必須**回讀，且 `add_triplet` 的去重行為使「先刪再建」成為唯一正確順序。
+
+**未處理**：裸名 `v13`–`v18` 無法改名（無介面），僅以摘要標明別名；`skilltest_v17` 節點無法刪除，僅孤立並標明。
 
 **新增**
 - `references/write-protocol.md`：寫入協定。正規名稱文法、述語表與對表程序、寫入憑證、快照類陳述不入庫、並存與取代的判定、寫入後回讀清單、批次寫入的中斷處理。

@@ -56,6 +56,9 @@ MENTIONS 的鄰接結果含 episode 的 UUID、標題、reference_time 和 sourc
 
 以下是曾在實際部署中出現的失敗模式。不同版本、後端或模型可能有不同表現，依該環境的 schema 和回讀結果判斷。
 
+- **`add_triplet` 對同一組 (source, target, relation) 去重**。既有邊還在時重建，回傳 `Triplet ... added` 但不會建立新邊，邊總數不變。要替換邊必須先 `delete_entity_edge` 再重建。
+- **`add_triplet` 沒有時間欄位**，重建的邊其 `valid_at` 由抽取決定。把原始日期寫進 `fact` 文字，抽取會解析成 `valid_at`（實測重建邊拿回 `2026-12-07T09:43:18Z`，與被刪邊的原值一致）。
+- **沒有改名或刪除實體的介面**。可用工具只有 `delete_entity_edge` 與 `delete_episode`；實體只能被孤立，名稱只能靠摘要標明。
 - **寫入呼叫逾時或被中斷，不代表沒寫進去**。實測批次提交 `add_triplet` 時 shell 被 signal 9 終止、呼叫逾時，回讀發現其中部分已實際寫入；照原樣補送會做出重複邊。中斷後先回讀實際狀態再決定是否補送，補送後再回讀一次確認沒有重複。
 - **`edit_summary` 的 `not_found` 常見原因是 UUID 抄錯**，不是節點被刪。先從節點鄰接清單重新取 UUID 再試。另外 `add_triplet` 靠名稱解析，名稱對、UUID 錯時邊仍會掛到正確節點，兩者不會同時失敗——不要因為邊掛對就假設手上的 UUID 也對。- **群組由部署端配置，客戶端不能自行建立**。對未配置的群組呼叫 `add_memory` 會回 `queued for processing`，但不會被處理：實測以新群組名稱寫入後 4 分鐘以上，`get_episodes`、`search_nodes`、`search_memory_facts` 全部回空且無錯誤；`archive_source` 對該群組回 `status: archive_access_denied`。所以「先開一個隔離群組來測」不是客戶端可決定的步驟，需要部署端配置；`queued` 回覆不代表會處理。
 
