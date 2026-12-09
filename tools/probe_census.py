@@ -191,6 +191,14 @@ def main():
     print("  valid_at != reference_time : %d" % sum(1 for e in E if e.get("valid_at") != e.get("reference_time")))
     print("  edges with empty episodes  : %d" % sum(1 for e in E if not e.get("episodes")))
 
+    # 欄位可能為 null：§11 已記錄 valid_at 會缺失，name 與 fact 也沒有保證。
+    # 未正規化時下面的 Counter 會整段崩掉，讓人以為腳本壞了而不是圖譜有缺陷。
+    for e in E:
+        e["name"] = e.get("name") or "<null>"
+        e["fact"] = e.get("fact") or ""
+        e["source_node_uuid"] = e.get("source_node_uuid") or "<null>"
+        e["target_node_uuid"] = e.get("target_node_uuid") or "<null>"
+
     print("\n-- 述語基數 --")
     cnt = collections.Counter(e["name"] for e in E)
     print("  distinct relation names: %d over %d edges | used once: %d"
@@ -221,4 +229,11 @@ if __name__ == "__main__":
     try:
         main()
     except urllib.error.HTTPError as e:
-        sys.exit("HTTP %s: %s" % (e.code, e.read()[:200].decode("utf-8", "replace")))
+        body = e.read()[:200].decode("utf-8", "replace")
+        if e.code == 401:
+            sys.exit("HTTP 401: %s\n"
+                     "先確認設定檔裡的憑證本身有效（直接 POST 同一 URL）。若有效，"
+                     "通常是長駐 MCP daemon 快取了舊憑證：掃描 /proc/*/cmdline 找出 "
+                     "minis-mcp 的 python 程序並 kill，下次呼叫會重生並讀新設定。"
+                     "不要用 pkill -f，它會自我匹配把整個 shell 一起殺掉。" % body)
+        sys.exit("HTTP %s: %s" % (e.code, body))

@@ -13,6 +13,7 @@ references/conversation-time.md 對話封存的時間、切段與查重
 references/fact-review.md       入庫後檢查、事實修正、時間校正
 references/verification.md      查證規範：證據階梯、空結果成因、時間語意、報告等級
 tools/probe_census.py           能力探測與全圖彙整（唯讀）
+CHANGELOG.md                    版本史；SKILL.md frontmatter 的 version 欄位是當前版本
 ```
 
 ## 安裝
@@ -35,7 +36,11 @@ tools/probe_census.py           能力探測與全圖彙整（唯讀）
 python3 tools/probe_census.py <group_id> [--server graphiti] [--config /var/minis/mcp-servers/servers.json]
 ```
 
-只發唯讀呼叫。輸出工具清單、時間欄位填充率、述語基數、四元組重複測試與實體標籤。筆數來自語意搜尋彙整，屬**抽樣**，覆蓋率要一併回報，不可當全圖計數；要全圖計數得用後端唯讀查詢對表。
+只發唯讀呼叫。輸出兩段：能力探測（回傳形狀、四種 `status`、各工具欄位清單、`max_nodes` 上限、`entity_types` 語意、episode 時間替代路徑）與聚合彙整（時間欄位填充率、述語基數、四元組重複測試、實體標籤）。
+
+聚合筆數來自語意搜尋彙整，屬**抽樣**，腳本輸出查詢組數與樣本筆數，**不輸出覆蓋率**——覆蓋率要自己拿後端唯讀計數對表才算得出來。述語基數與邊數會隨查詢集變動，不可當全圖計數。
+
+腳本預設**關閉 TLS 驗證**（部署常用自簽憑證），並從 `--config` 指向的設定檔直讀 `Authorization`。遇到 HTTP 401 時會提示成因與排除方式：多數不是金鑰壞了，而是長駐 MCP daemon 快取了舊憑證。
 
 ## 與後端對表
 
