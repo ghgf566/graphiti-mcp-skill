@@ -7,7 +7,7 @@
 | get_status | 傳空物件，確認 MCP 及資料庫連線。成功只代表連線，不能證明特定群組或 episode 存在。 |
 | search_nodes | 傳 query、group_ids，可用 entity_types 限定標籤、max_nodes 限量，以及 center_node_uuid 優先找中心附近的結果。用來確認正規名稱及 UUID；排名不能證明同名實體是同一個。`max_nodes` 由底層搜尋封頂，實測傳 9、10、11、20、100 分別回 9、10、10、10、10 筆，需要更多候選要換查詢詞分批再依 UUID 去重。`entity_types` 是標籤篩選，傳未設定的標籤會回 0 筆，這是篩選生效而非失效；標籤是否存在取決於部署端有沒有配置實體型別。 |
 | search_memory_facts | 傳 query、group_ids。可用 edge_types、center_node_uuid、max_facts 和 valid_at_after / valid_at_before / invalid_at_after / invalid_at_before 約束搜尋。核對 valid_at、invalid_at 與查找時點。需要檢查系統何時標記過期時，另讀 expired_at。搜尋可能仍回傳過期邊，回傳不代表現行有效。 |
-| get_episodes | 傳 group_ids 和 max_episodes 取近期 episode。核對標題、UUID、事件時間和來源。有限筆數的清單找不到舊資料時，在可用時使用已授權的精確唯讀查詢，或從可讀的封存索引核對。回傳欄位可能只有 `content`、`created_at`、`group_id`、`name`、`source`、`source_description`、`uuid`，不含 `valid_at` 或 `reference_time`；此時 episode 的參考時間改由來源鄰接讀取，見 [查證規範](verification.md) 第四節，不得以 `created_at` 代填事件時間。 |
+| get_episodes | 傳 group_ids 和 max_episodes 取近期 episode。核對標題、UUID、事件時間和來源。有限筆數的清單找不到舊資料時，在可用時使用已授權的精確唯讀查詢，或從可讀的封存索引核對。回傳欄位可能只有 `content`、`created_at`、`group_id`、`name`、`source`、`source_description`、`uuid`，不含 `valid_at` 或 `reference_time`；此時 episode 的參考時間改由來源鄰接或摘要讀取介面取得，見 [查證規範](verification.md) 第四節，不得以 `created_at` 代填事件時間。它回傳的 `source_description` 是定位清單，不需要先有節點 UUID，是盤點整個群組來源的唯一一次性途徑。**筆數語意**：小批查（例如 max_episodes=3）可避免回傳體積過大，但當回傳筆數小於 `max_episodes`，代表已取得該群組的完整清單——這是唯一能用 MCP 對上後端 episode 計數的條件，只照小批建議做就永遠拿不到該計數。 |
 | get_episode_entities | 傳 episode_uuids 陣列及 group_id。寫入後檢查抽取結果，刪除前查哪些實體和 facts 由該 episode 帶出。 |
 | get_entity_edge | 傳邊的 uuid 及 group_id。核對來源與目標、fact 內容、valid_at、invalid_at，以及可用的 created_at、expired_at 和 reference_time，尤其適用於更正、引用和刪前檢查。 |
 | add_memory | 傳 name、episode_body、group_id、source、source_description，已知事件時間加 reference_time。source=json 時 episode_body 傳序列化後的 JSON 字串。新建時依伺服器 schema 的 UUID 規則，未明確支援指定新 UUID 時省略。previous_episode_uuids 只放同群組、確實相關的前文，saga 和 saga_previous_episode_uuid 只用於已確認的連續事件。custom_extraction_instructions 用於縮小抽取範圍，excluded_entity_types 用於明確排除已設定類型。update_communities 只在需要更新社群時啟用。排隊後回讀。 |
@@ -22,7 +22,7 @@
 
 查核節點是否已移除時，使用原先回讀的完整 UUID 和同一群組。完整 UUID 查無結果時，以完整正規名稱交叉核對，再用 search_nodes 查找舊名、別名或重建的候選，逐一以回讀的 UUID 確認。只有 UUID 前綴或記憶中的後綴時，先重新定位。語意搜尋無命中不能單獨證明刪除。
 
-若 tools/list 有 list_node_relationships，可按 group_id 和精確 node_uuid 或 node_name 列出節點鄰接關係。兩種節點定位只傳一種。node_name 比對完整名稱，大小寫不拘。只傳名稱片段且沒有同名節點時會回 node_not_found，可先用 search_nodes 找候選，再用已核對的 node_uuid 重查。若完整名稱實際命中多個節點，工具會回 ambiguous 和候選 UUID。確認所指實體後再用 UUID 查。用 direction 選 in、out 或 both，relationship_type 可指定實體邊名或 MENTIONS 等圖形關係類型。
+若 tools/list 有 list_node_relationships，可按 group_id 和精確 node_uuid 或 node_name 列出節點鄰接關係。兩種節點定位只傳一種。node_name 比對完整名稱，大小寫不拘。只傳名稱片段且沒有同名節點時會回 node_not_found，可先用 search_nodes 找候選，再用已核對的 node_uuid 重查。若完整名稱實際命中多個節點，部署的 schema 宣稱會回 ambiguous 和候選 UUID（**此分支未經實測**，多數群組沒有同名節點可觸發；遇到時照 ambiguous 處理，但回報時標明這是首次觀察）。確認所指實體後再用 UUID 查。用 direction 選 in、out 或 both，relationship_type 可指定實體邊名或 MENTIONS 等圖形關係類型。
 
 從 offset=0 開始，用 next_offset 一頁頁讀到 null。limit 可設 1–100。查詢過程若圖譜有變動，重新從第一頁開始。節點存在但方向或類型篩選後為空，表示該條件下無資料。group_not_found、node_not_found 和 ambiguous 各自有不同的處理方式。
 
@@ -44,7 +44,7 @@ MENTIONS 的鄰接結果含 episode 的 UUID、標題、reference_time 和 sourc
 先從 tools/list 確認有這個可選工具。支援它的部署可在相同 MCP 連線封存與讀回 UTF-8 原文。以目前入口的驗證方式為準。若閘道用現有的 Authorization 驗證發行方憑證並代管封存授權，客戶端只配置 Authorization。原文讀寫角色另依部署授權，憑證驗證成功不代表已獲封存權。只有明確要求獨立 X-Graphiti-Archive-Key 的直接連線才由客戶端在憑證設定中提供該標頭。禁止把封存金鑰寫入工具參數、對話、封存內容、來源索引或圖譜。只給需要封存的 agent 讀寫權限，僅查證來源的 agent 使用唯讀權限。
 
 - **存入**。傳 operation=put、授權的 group_id 及已遮蔽憑證的 content。這個擴充以 UTF-8 位元組計算每筆上限 1 MiB。完整原文超過上限時，可依原始段落拆成多個來源並保存順序，或用部署允許的其他封存方式。成功會回傳 source_id、locator、sha256 和 size_bytes。同群組重送完全相同的內容會得到相同定位。
-- **讀回**。傳 operation=get、同一個 group_id 和 source_id。從 offset=0 開始，依 next_offset 載入到 null，offset 以 Unicode 字元計算。limit 以伺服器公開的 schema 為準。這個實作預設 8,192 字元，上限 16,384 字元。接合全部內容後，可對 UTF-8 位元組重新計算 SHA-256。
+- **讀回**。傳 operation=get、同一個 group_id 和 source_id。`source_id` 是 `sha256-<64 位 hex>`，也就是 locator 去掉 `archive:` 前綴後的其餘部分；`source_description` 裡 `｜` 之後的段標與輪次範圍（例如 `｜S-E turns T13-T22`）**不是 ID 的一部分**，只供人讀，送進去會失敗。從 offset=0 開始，依 next_offset 載入到 null，offset 以 Unicode 字元計算。limit 以伺服器公開的 schema 為準。這個實作預設 8,192 字元，上限 16,384 字元。接合全部內容後，可對 UTF-8 位元組重新計算 SHA-256，與回傳的 sha256 欄位比對；這是 [查證規範](verification.md) 第六節第四向的必要步驟。
 - **引用**。存入後先回讀並核對來源，再用 add_memory 寫摘要。source_description 使用工具回傳的 locator，附段落或輪次定位，例如 archive:sha256-…｜S02。引用者必須有該群組的讀取權。封存時段及事件日期仍照時間規範處理。
 - **失敗處理**。先區分 MCP 閘道的 HTTP 401 和工具內層回應。archive_key_required 代表工具端沒有收到封存授權。使用閘道代管時，請管理者核對該 Authorization 的封存角色和閘道設定。使用直接連線時，再核對客戶端是否送出封存標頭。archive_key_invalid 代表標頭值無效，核對設定或輪換。archive_access_denied 代表金鑰已驗證，但群組或操作權限不足，核對目標群組和授權。較舊部署可能只回 forbidden，先確認標頭有送出，再查群組與權限。not_found、too_large 和 storage_error 也可能出現在結構化結果內。拿不到可回讀來源時，可以整段擱置，不送 add_memory。工具只接受來源文字和來源 ID，檔案名稱、儲存位置及群組存取由伺服器管理。此擴充未提供刪除原文的操作，clear_graph 也不會清除原文。不要在無已授權清理機制時上傳可丟棄的探測內容。
 

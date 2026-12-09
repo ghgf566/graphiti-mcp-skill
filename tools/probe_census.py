@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Graphiti MCP 能力探測與全圖彙整。
 
-只使用唯讀呼叫，不寫入圖譜。輸出供與後端唯讀查詢交叉核對的計數、
-欄位填充率、述語基數與四元組重複測試。
+只使用唯讀呼叫，不寫入圖譜。兩段輸出：
+  1. 能力探測（verification.md §11）：回傳形狀、status 值、各工具實際欄位、
+     search_nodes 上限、entity_types 篩選語意、episode 時間的替代路徑。
+  2. 聚合彙整：時間欄位填充率、述語基數、四元組重複測試、實體標籤。
 
 用法:
   python3 probe_census.py <group_id> [--queries file.txt] [--config servers.json]
 
-筆數來自語意搜尋彙整，屬抽樣；覆蓋率要一併回報，不可當全圖計數。
+聚合筆數來自語意搜尋彙整，屬抽樣；查詢組數會一併輸出。述語基數與邊數會隨
+查詢集變動，不可當全圖計數，也不可拿某次的數字當固定基準去判定「變多了」。
 """
 import argparse
 import collections
@@ -93,6 +96,56 @@ class McpClient:
         return {"isError": r.get("isError"), "has_sc": bool(sc), "sc": sc, "json": parsed}
 
 
+def capability_probes(c, group):
+    """§11 要求的能力探測。這些探測決定後續查證該走哪條路，
+    缺了它們，聚合數字會建立在未驗證的欄位假設上。"""
+    print("\n== 能力探測 ==")
+
+    # 回傳形狀：只有 text 而無 structuredContent 的工具，解析路徑不同
+    lr = c.call("list_node_relationships", {"group_id": group, "node_uuid": "0" * 8 + "-0000-0000-0000-000000000000"})
+    print("  list_node_relationships: has_structuredContent=%s isError=%s status=%s"
+          % (lr["has_sc"], lr["isError"], (lr["json"] or {}).get("status", "?")))
+    print("    -> 判別要看 text 內的 status，不能看 isError，也不能讀 structuredContent")
+
+    # 四種定位的 status 差異
+    for label, args in (
+        ("名稱片段", {"group_id": group, "node_name": "a"}),
+        ("不存在名稱", {"group_id": group, "node_name": "probe nonexistent node name"}),
+        ("不存在群組", {"group_id": "probe_no_such_group", "node_uuid": "0" * 8 + "-0000-0000-0000-000000000000"}),
+    ):
+        o = c.call("list_node_relationships", args)
+        print("  %-14s -> status=%s" % (label, (o["json"] or {}).get("status", "?")))
+
+    # get_episodes 的欄位清單與「完整清單」語意
+    ge = c.call("get_episodes", {"group_ids": [group], "max_episodes": 40})
+    eps = (ge["sc"].get("result") or {}).get("episodes") or []
+    if eps:
+        print("  get_episodes 欄位: %s" % sorted(eps[0].keys()))
+        print("  有無時間欄位: %s" % [k for k in ("valid_at", "reference_time", "expired_at") if k in eps[0]] or "無")
+        print("  回傳 %d 筆；筆數 < max_episodes 代表已取得該群組完整清單" % len(eps))
+        loc = sum(1 for e in eps if e.get("source_description"))
+        print("  帶 source_description 的筆數: %d（這是定位清單，不需要先有節點 UUID）" % loc)
+
+    # edit_summary 是否可用、是否回 episode 時間
+    es = c.call("edit_summary", {"operation": "get", "group_id": group,
+                                 "target_type": "episode",
+                                 "target_uuid": eps[0]["uuid"]}) if eps else None
+    if es:
+        j = es["json"] or {}
+        print("  edit_summary get: status=%s 欄位=%s" % (j.get("status"), sorted(j.keys())))
+        print("    -> 這是 episode 參考時間的替代讀取路徑；forbidden 也可能是群組不存在")
+
+    # search_nodes 上限與標籤篩選語意
+    for n in (5, 10, 11, 20, 100):
+        o = c.call("search_nodes", {"query": "a", "group_ids": [group], "max_nodes": n})
+        print("  search_nodes max_nodes=%-3d -> %d 筆" % (n, len((o["sc"].get("result") or {}).get("nodes") or [])))
+    for label in ("Entity", "ProbeNonexistentType"):
+        o = c.call("search_nodes", {"query": "a", "group_ids": [group],
+                                    "entity_types": [label], "max_nodes": 10})
+        print("  entity_types=%-22s -> %d 筆" % (label, len((o["sc"].get("result") or {}).get("nodes") or [])))
+    print("    -> 回 0 筆代表篩選生效；有無自訂型別取決於部署端 ontology 設定")
+
+
 def load_config(path, server):
     cfg = json.load(open(path))
     entry = cfg.get("mcpServers", cfg)[server]
@@ -114,6 +167,7 @@ def main():
 
     names = sorted(t["name"] for t in c.tools())
     print("tools (%d): %s" % (len(names), ", ".join(names)))
+    capability_probes(c, args.group_id)
 
     queries = open(args.queries).read().splitlines() if args.queries \
         else [q for q in DEFAULT_QUERIES.splitlines() if q.strip()]
