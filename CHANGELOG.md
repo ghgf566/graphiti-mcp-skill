@@ -2,6 +2,25 @@
 
 改動規範時提高版本，並寫明改了什麼、依據哪次實測。共享圖譜中的舊節點由舊版規則產出，沒有版本對照就無法判斷該用哪套規則解讀。
 
+## v17 — 2026-12-09
+
+由第二輪冷啟動測試（探測與腳本批評）驅動。該 agent 逐項對照 §11 與腳本原始碼，並獨立重現了 32 episodes／193 entities／221 edges 三項全圖計數，與後端圖資料庫查詢完全一致。以下更正經本小姐獨立重現。
+
+**更正（重要）**
+- `verification.md` §7／§12：原寫「述語基數與邊數會隨查詢集變動（20 組 211／160、30 組 221／167）」是**錯的歸因**。實測 `search_memory_facts.max_facts` 在此部署不封頂（500 與 1000 都回 221），五個不同查詢詞回傳的 UUID 集合**完全相同**、都是 167 種述語。兩組數字的差異來自 `max_facts=100` 截斷，不是查詢集差異。改為：計數差異要先排除參數截斷，再歸因給圖譜變動。
+- `verification.md` §11：原寫「`probe_census.py` 涵蓋上表全部項目」不實——該腳本當時未呼叫 `get_status` 與 `get_entity_edge`，`status` 探測缺正向對照，`edit_summary` 只測一筆。已補齊，並明列它**不做**的項目（第四向原文核對、全 episode 掃描、status 重複執行）。
+- `tools.md`：`entity_types` 大小寫敏感（`Entity` 有命中、`entity` 回 0），清單混入不存在型別會回 0 而非部分命中；`list_node_relationships` 的 `limit` 超出 1–100 時回 `{"error": …}`、無 `status`、`isError` 仍 false，只讀 `relationships` 的客戶端會誤判「無關係」；`get_episode_entities` 的邊缺少 `reference_time`、`expired_at`、`episodes`、`attributes`，與 `get_entity_edge` 形狀不同。
+
+**腳本修正（`tools/probe_census.py`）**
+- 補 `get_status`、`get_entity_edge` 探測；`status` 探測加入正向對照（先由 `search_nodes` 取真實名稱與 UUID），否則全部 `node_not_found` 無法區分工具故障與對象不存在。
+- 加入截斷與飽和偵測：回傳筆數等於 `max_facts` 即標明被截斷；`--max-facts` 預設由 100 改為 1000。
+- `get_episodes` 以兩個 `max` 值對照才宣稱完整清單；回 0 筆時提示「空群組與群組不存在都回空且無錯誤」。
+- 輸出核對時間（UTC）與查詢組數；`entity_types` 探測加入大小寫與混合清單變體。
+- 網路呼叫加入退避重試（實測發生過 SSL EOF，未重試會讓整份彙整作廢）；聚合欄位改用 `.get()` 防 null。
+- 修正 `get_entity_edge` 參數名（應為 `uuid`，非 `edge_uuid`）。
+
+**未採納**：該 agent 報告 `group_not_found` 與 `node_not_found` 的邊界會隨時間點翻轉。本小姐單發測得 `有效 UUID＋probe_no_such_group -> node_not_found`，與它後段的觀察一致，但它自己記錄的 06:24／06:31 兩次為 `group_not_found`——此不穩定性未能在本輪重複驗證，故只寫成「邊界可能隨群組字串而變，別把單發結果當定論」，不寫成部署事實。
+
 ## v16 — 2026-12-09
 
 **更正（重要）**

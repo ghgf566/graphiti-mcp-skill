@@ -5,10 +5,10 @@
 | 工具 | 正確用法與驗證 |
 |---|---|
 | get_status | 傳空物件，確認 MCP 及資料庫連線。成功只代表連線，不能證明特定群組或 episode 存在。 |
-| search_nodes | 傳 query、group_ids，可用 entity_types 限定標籤、max_nodes 限量，以及 center_node_uuid 優先找中心附近的結果。用來確認正規名稱及 UUID；排名不能證明同名實體是同一個。`max_nodes` 由底層搜尋封頂，實測傳 9、10、11、20、100 分別回 9、10、10、10、10 筆，需要更多候選要換查詢詞分批再依 UUID 去重。`entity_types` 是標籤篩選，傳未設定的標籤會回 0 筆，這是篩選生效而非失效；標籤是否存在取決於部署端有沒有配置實體型別。 |
-| search_memory_facts | 傳 query、group_ids。可用 edge_types、center_node_uuid、max_facts 和 valid_at_after / valid_at_before / invalid_at_after / invalid_at_before 約束搜尋。核對 valid_at、invalid_at 與查找時點。需要檢查系統何時標記過期時，另讀 expired_at。搜尋可能仍回傳過期邊，回傳不代表現行有效。 |
+| search_nodes | 傳 query、group_ids，可用 entity_types 限定標籤、max_nodes 限量，以及 center_node_uuid 優先找中心附近的結果。用來確認正規名稱及 UUID；排名不能證明同名實體是同一個。`max_nodes` 由底層搜尋封頂，實測傳 9、10、11、20、100 分別回 9、10、10、10、10 筆，需要更多候選要換查詢詞分批再依 UUID 去重。`entity_types` 是標籤篩選，標籤比對**大小寫敏感**（`Entity` 有命中、`entity` 回 0），清單混入不存在的型別會讓整個查詢回 0，這不代表篩選失效。標籤是否存在取決於部署端有沒有配置實體型別。 |
+| search_memory_facts | 傳 query、group_ids。可用 edge_types、center_node_uuid、max_facts 和 valid_at_after / valid_at_before / invalid_at_after / invalid_at_before 約束搜尋。核對 valid_at、invalid_at 與查找時點。需要檢查系統何時標記過期時，另讀 expired_at。搜尋可能仍回傳過期邊，回傳不代表現行有效。**max_facts 上限依部署而定**：實測某部署不封頂 10，傳 500 或 1000 都回該群組邊總數，且不同查詢詞回傳同一組 UUID——此時它是全圖計數而非樣本；反之預設值過小（如 100）會截斷聚合結果。判斷方式：回傳筆數等於 max_facts 即已被截斷。時間窗篩選生效，可用來計數失效標記。 |
 | get_episodes | 傳 group_ids 和 max_episodes 取近期 episode。核對標題、UUID、事件時間和來源。有限筆數的清單找不到舊資料時，在可用時使用已授權的精確唯讀查詢，或從可讀的封存索引核對。回傳欄位可能只有 `content`、`created_at`、`group_id`、`name`、`source`、`source_description`、`uuid`，不含 `valid_at` 或 `reference_time`；此時 episode 的參考時間改由來源鄰接或摘要讀取介面取得，見 [查證規範](verification.md) 第四節，不得以 `created_at` 代填事件時間。它回傳的 `source_description` 是定位清單，不需要先有節點 UUID，是盤點整個群組來源的唯一一次性途徑。**筆數語意**：小批查（例如 max_episodes=3）可避免回傳體積過大，但當回傳筆數小於 `max_episodes`，代表已取得該群組的完整清單——這是唯一能用 MCP 對上後端 episode 計數的條件，只照小批建議做就永遠拿不到該計數。 |
-| get_episode_entities | 傳 episode_uuids 陣列及 group_id。寫入後檢查抽取結果，刪除前查哪些實體和 facts 由該 episode 帶出。 |
+| get_episode_entities | 傳 episode_uuids 陣列及 group_id。寫入後檢查抽取結果，刪除前查哪些實體和 facts 由該 episode 帶出。**回傳的邊欄位比 get_entity_edge 少**，實測缺少 `reference_time`、`expired_at`、`episodes`、`attributes`。同一條邊在不同工具的回傳形狀不一定相同，不要把某工具的欄位假設帶到另一個工具。 |
 | get_entity_edge | 傳邊的 uuid 及 group_id。核對來源與目標、fact 內容、valid_at、invalid_at，以及可用的 created_at、expired_at 和 reference_time，尤其適用於更正、引用和刪前檢查。 |
 | add_memory | 傳 name、episode_body、group_id、source、source_description，已知事件時間加 reference_time。source=json 時 episode_body 傳序列化後的 JSON 字串。新建時依伺服器 schema 的 UUID 規則，未明確支援指定新 UUID 時省略。previous_episode_uuids 只放同群組、確實相關的前文，saga 和 saga_previous_episode_uuid 只用於已確認的連續事件。custom_extraction_instructions 用於縮小抽取範圍，excluded_entity_types 用於明確排除已設定類型。update_communities 只在需要更新社群時啟用。排隊後回讀。 |
 | add_triplet | 傳 group_id、source_node_name、edge_name、fact、target_node_name。沿用實體時加已核對的 source_node_uuid / target_node_uuid。適合來源已證實的單一關係，fact 附短來源定位。已存在等價關係時跳過。沒有 episode 與指定歷史時間欄位，需要來源追溯或事件時間時用 add_memory。回讀結果的兩端和邊。 |
@@ -26,7 +26,7 @@
 
 若 tools/list 有 list_node_relationships，可按 group_id 和精確 node_uuid 或 node_name 列出節點鄰接關係。兩種節點定位只傳一種。node_name 比對完整名稱，大小寫不拘。只傳名稱片段且沒有同名節點時會回 node_not_found，可先用 search_nodes 找候選，再用已核對的 node_uuid 重查。若完整名稱實際命中多個節點，部署的 schema 宣稱會回 ambiguous 和候選 UUID（**此分支未經實測**，多數群組沒有同名節點可觸發；遇到時照 ambiguous 處理，但回報時標明這是首次觀察）。確認所指實體後再用 UUID 查。用 direction 選 in、out 或 both，relationship_type 可指定實體邊名或 MENTIONS 等圖形關係類型。
 
-從 offset=0 開始，用 next_offset 一頁頁讀到 null。limit 可設 1–100。查詢過程若圖譜有變動，重新從第一頁開始。節點存在但方向或類型篩選後為空，表示該條件下無資料。group_not_found、node_not_found 和 ambiguous 各自有不同的處理方式。
+從 offset=0 開始，用 next_offset 一頁頁讀到 null。limit 可設 1–100；超出範圍（0、負數、101 以上）回 `{"error": …}` 物件，**沒有 status 欄位且 `isError` 仍為 false**——只讀 `relationships` 的客戶端會看到空清單，直接誤判該節點沒有關係。查詢過程若圖譜有變動，重新從第一頁開始。節點存在但方向或類型篩選後為空，表示該條件下無資料。group_not_found、node_not_found 和 ambiguous 各自有不同的處理方式。
 
 **回傳形狀**。這個工具只回 text content，沒有 structuredContent。只讀 structuredContent 的客戶端會拿到空物件，把有資料誤判成查無資料；解析路徑錯誤是空結果的常見成因之一。判別要看 text 內的 `status`：`ok` 才帶 `relationships`；`group_not_found` 表示群組不存在或無權限，節點 UUID 有效時也回這個，不會回空清單；`node_not_found` 表示名稱不是完整正規名稱或節點不存在。這些情況 `isError` 都是 false，不能靠 `isError` 判成敗。
 

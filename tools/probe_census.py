@@ -14,9 +14,11 @@
 """
 import argparse
 import collections
+import datetime
 import json
 import ssl
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -58,9 +60,19 @@ class McpClient:
         }
         if self.sid:
             headers["Mcp-Session-Id"] = self.sid
-        req = urllib.request.Request(self.url, data=json.dumps(payload).encode(),
-                                     headers=headers, method="POST")
-        resp = urllib.request.urlopen(req, timeout=60, context=self.ctx)
+        body = json.dumps(payload).encode()
+        for attempt in range(4):
+            req = urllib.request.Request(self.url, data=body, headers=headers, method="POST")
+            try:
+                resp = urllib.request.urlopen(req, timeout=60, context=self.ctx)
+                break
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                # 長駐連線偶發 SSL EOF；不重試會讓整份彙整作廢。
+                if attempt == 3:
+                    raise
+                print("  retry %d (%s)" % (attempt, type(exc).__name__), file=sys.stderr)
+                self.sid = None
+                time.sleep(2 ** attempt)
         sid = resp.headers.get("mcp-session-id")
         if sid:
             self.sid = sid
@@ -100,31 +112,61 @@ def capability_probes(c, group):
     """§11 要求的能力探測。這些探測決定後續查證該走哪條路，
     缺了它們，聚合數字會建立在未驗證的欄位假設上。"""
     print("\n== 能力探測 ==")
+    print("  核對時間 (UTC): %s" % datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"))
 
-    # 回傳形狀：只有 text 而無 structuredContent 的工具，解析路徑不同
-    lr = c.call("list_node_relationships", {"group_id": group, "node_uuid": "0" * 8 + "-0000-0000-0000-000000000000"})
-    print("  list_node_relationships: has_structuredContent=%s isError=%s status=%s"
-          % (lr["has_sc"], lr["isError"], (lr["json"] or {}).get("status", "?")))
-    print("    -> 判別要看 text 內的 status，不能看 isError，也不能讀 structuredContent")
+    st = c.call("get_status", {})
+    print("  get_status: %s" % json.dumps(st["sc"], ensure_ascii=False)[:160])
+    print("    -> 只證明可達與後端類型，不證明群組或物件存在")
 
-    # 四種定位的 status 差異
+    # 正向對照：先拿到一個確實存在的節點，否則下面全部 node_not_found
+    # 無法區分「工具壞了」與「探測對象不存在」。
+    cand = c.call("search_nodes", {"query": "a", "group_ids": [group], "max_nodes": 5})
+    nodes0 = (cand["sc"].get("result") or {}).get("nodes") or []
+    real_uuid = nodes0[0]["uuid"] if nodes0 else None
+    real_name = nodes0[0]["name"] if nodes0 else None
+    if not real_uuid:
+        print("  找不到可用節點做正向對照，下面的 status 探測解讀受限")
+
+    # 回傳形狀逐工具記錄：有 outputSchema 的會回 structuredContent，
+    # 只有 text 的必須讀 text 內的 status。這是每工具屬性，不是全域規則。
+    no_sc = [t["name"] for t in c.tools() if not t.get("outputSchema")]
+    print("  無 outputSchema（只有 text content）的工具: %s" % (no_sc or "無"))
+
     for label, args in (
+        ("完整名稱(正向)", {"group_id": group, "node_name": real_name}),
+        ("有效 UUID(正向)", {"group_id": group, "node_uuid": real_uuid}),
         ("名稱片段", {"group_id": group, "node_name": "a"}),
         ("不存在名稱", {"group_id": group, "node_name": "probe nonexistent node name"}),
-        ("不存在群組", {"group_id": "probe_no_such_group", "node_uuid": "0" * 8 + "-0000-0000-0000-000000000000"}),
+        ("有效 UUID+錯群組", {"group_id": "probe_no_such_group", "node_uuid": real_uuid}),
     ):
+        if args.get("node_name") is None and args.get("node_uuid") is None:
+            continue
         o = c.call("list_node_relationships", args)
-        print("  %-14s -> status=%s" % (label, (o["json"] or {}).get("status", "?")))
+        j = o["json"] or {}
+        print("  %-18s -> status=%s has_sc=%s isError=%s%s"
+              % (label, j.get("status", "?"), o["has_sc"], o["isError"],
+                 "" if "status" in j else "  [無 status，只有 error: %s]" % str(j.get("error"))[:60]))
+    print("    -> 判別看 text 內的 status；部分失敗只回 error 沒有 status。"
+          "group_not_found 與 node_not_found 的邊界可能隨群組字串而變，別把單發結果當定論")
 
-    # get_episodes 的欄位清單與「完整清單」語意
-    ge = c.call("get_episodes", {"group_ids": [group], "max_episodes": 40})
-    eps = (ge["sc"].get("result") or {}).get("episodes") or []
+    # get_episodes 的欄位清單與「完整清單」語意。完整與否要對照兩個 max 值，
+    # 不能只看一次回傳筆數。
+    counts = {}
+    for mx in (40, 200):
+        ge = c.call("get_episodes", {"group_ids": [group], "max_episodes": mx})
+        counts[mx] = ((ge["sc"].get("result") or {}).get("episodes") or [])
+    eps = counts[200] or counts[40]
+    print("  get_episodes max 40/200 -> %d / %d 筆%s"
+          % (len(counts[40]), len(counts[200]),
+             "（兩個 max 相同 ⇒ 已取到該群組完整清單）" if len(counts[40]) == len(counts[200])
+             else "（兩個 max 不同 ⇒ 40 已被截斷）"))
     if eps:
         print("  get_episodes 欄位: %s" % sorted(eps[0].keys()))
-        print("  有無時間欄位: %s" % [k for k in ("valid_at", "reference_time", "expired_at") if k in eps[0]] or "無")
-        print("  回傳 %d 筆；筆數 < max_episodes 代表已取得該群組完整清單" % len(eps))
+        print("  有無時間欄位: %s" % ([k for k in ("valid_at", "reference_time", "expired_at") if k in eps[0]] or "無"))
         loc = sum(1 for e in eps if e.get("source_description"))
         print("  帶 source_description 的筆數: %d（這是定位清單，不需要先有節點 UUID）" % loc)
+    else:
+        print("  get_episodes 回 0 筆：可能是空群組，也可能是群組不存在——兩者都回空且無錯誤")
 
     # edit_summary 是否可用、是否回 episode 時間
     es = c.call("edit_summary", {"operation": "get", "group_id": group,
@@ -135,15 +177,41 @@ def capability_probes(c, group):
         print("  edit_summary get: status=%s 欄位=%s" % (j.get("status"), sorted(j.keys())))
         print("    -> 這是 episode 參考時間的替代讀取路徑；forbidden 也可能是群組不存在")
 
-    # search_nodes 上限與標籤篩選語意
+    # search_nodes 上限與標籤篩選語意。上限結論需要正向對照：群組內確實
+    # 有超過上限的節點，否則「封頂」與「資料本來就少」無法區分。
+    got = []
     for n in (5, 10, 11, 20, 100):
         o = c.call("search_nodes", {"query": "a", "group_ids": [group], "max_nodes": n})
-        print("  search_nodes max_nodes=%-3d -> %d 筆" % (n, len((o["sc"].get("result") or {}).get("nodes") or [])))
-    for label in ("Entity", "ProbeNonexistentType"):
+        got.append((n, len((o["sc"].get("result") or {}).get("nodes") or [])))
+    print("  search_nodes max_nodes: %s" % ", ".join("%d->%d" % t for t in got))
+    for label in ("Entity", "entity", "ProbeNonexistentType", "Entity+ProbeNonexistentType"):
+        et = ["Entity", "ProbeNonexistentType"] if label == "Entity+ProbeNonexistentType" else [label]
         o = c.call("search_nodes", {"query": "a", "group_ids": [group],
-                                    "entity_types": [label], "max_nodes": 10})
-        print("  entity_types=%-22s -> %d 筆" % (label, len((o["sc"].get("result") or {}).get("nodes") or [])))
-    print("    -> 回 0 筆代表篩選生效；有無自訂型別取決於部署端 ontology 設定")
+                                    "entity_types": et, "max_nodes": 10})
+        print("  entity_types=%-26s -> %d 筆" % (et, len((o["sc"].get("result") or {}).get("nodes") or [])))
+    print("    -> 標籤比對大小寫敏感；清單混入不存在的型別會回 0，不代表篩選失效。"
+          "有無自訂型別取決於部署端 ontology 設定")
+
+    # get_entity_edge：邊層欄位與 episodes 回鏈。注意各工具的邊形狀不一定相同。
+    sf = c.call("search_memory_facts", {"query": "a", "group_ids": [group], "max_facts": 5})
+    facts = (sf["sc"].get("result") or {}).get("facts") or []
+    if facts:
+        ee = c.call("get_entity_edge", {"group_id": group, "uuid": facts[0]["uuid"]})
+        j = ee["sc"].get("result") or ee["sc"]
+        print("  get_entity_edge 欄位: %s" % sorted(j.keys()))
+        print("    -> 與 search_memory_facts 的欄位不一定相同；get_episode_entities 的邊通常缺少"
+              " reference_time、expired_at、episodes，別假設同一形狀")
+
+    # max_facts 是否封頂，以及是否已達全圖邊計數
+    sat = {}
+    for mf in (100, 500, 1000):
+        o = c.call("search_memory_facts", {"query": "a", "group_ids": [group], "max_facts": mf})
+        sat[mf] = len((o["sc"].get("result") or {}).get("facts") or [])
+    print("  search_memory_facts max_facts: %s" % ", ".join("%d->%d" % t for sat_i, t in enumerate(sat.items())))
+    if sat[500] == sat[1000] and sat[500] < 500:
+        print("    -> 未見截斷，%d 筆應為該群組邊總數（仍需與後端計數對表）" % sat[500])
+    else:
+        print("    -> 有截斷，聚合數字是樣本而非全圖")
 
 
 def load_config(path, server):
@@ -158,7 +226,8 @@ def main():
     ap.add_argument("--server", default="graphiti")
     ap.add_argument("--config", default="/var/minis/mcp-servers/servers.json")
     ap.add_argument("--queries", help="file with one query per line")
-    ap.add_argument("--max-facts", type=int, default=100)
+    ap.add_argument("--max-facts", type=int, default=1000,
+                    help="單次查詢上限；過小會截斷聚合結果（實測本部署不封頂 10）")
     args = ap.parse_args()
 
     url, auth = load_config(args.config, args.server)
@@ -173,17 +242,25 @@ def main():
         else [q for q in DEFAULT_QUERIES.splitlines() if q.strip()]
 
     edges, nodes = {}, {}
+    per_query = []
     for q in queries:
         f = c.call("search_memory_facts", {"query": q, "group_ids": [args.group_id],
                                            "max_facts": args.max_facts})
-        for e in (f["sc"].get("result") or {}).get("facts") or []:
+        got = (f["sc"].get("result") or {}).get("facts") or []
+        per_query.append(got)
+        for e in got:
             edges[e["uuid"]] = e
         n = c.call("search_nodes", {"query": q, "group_ids": [args.group_id], "max_nodes": 10})
         for x in (n["sc"].get("result") or {}).get("nodes") or []:
             nodes[x["uuid"]] = x
 
     E = list(edges.values())
-    print("\nsampled edges: %d | sampled nodes: %d  (語意搜尋彙整，非全圖計數)" % (len(E), len(nodes)))
+    print("\n查詢組數: %d | max_facts=%d" % (len(queries), args.max_facts))
+    truncated = any(len(q) >= args.max_facts for q in per_query)
+    print("edges: %d | nodes: %d  %s" % (
+        len(E), len(nodes),
+        "（單筆查詢已達 max_facts，結果被截斷，屬樣本）" if truncated
+        else "（各查詢回傳皆未達 max_facts；若不同查詢詞回傳同一組 UUID，此數即全圖計數）"))
 
     print("\n-- 時間欄位填充率 --")
     for k in ("valid_at", "invalid_at", "expired_at", "reference_time", "created_at"):
