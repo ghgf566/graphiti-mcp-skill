@@ -109,3 +109,9 @@
 - v7：對齊 `archive_source` 分頁上限措辭與實際 schema 預設值；將單一 forbidden 狀態拆為 `archive_key_required`、`archive_key_invalid`、`archive_access_denied`。
 - v8–v11：經兩次全圖健檢的修訂。
 - v12：2026-12-08T00:06:04+08:00 交付。
+
+## v18 — 2026-12-09
+
+**新增**
+- `tools.md`：群組由部署端配置，客戶端不能自行建立。實測以新群組名稱呼叫 `add_memory` 回 `queued for processing`，但 4 分鐘以上 `get_episodes`、`search_nodes`、`search_memory_facts` 全部回空且無錯誤；`archive_source` 對該群組回 `archive_access_denied`。隔離測試群組需要部署端配置，`queued` 不代表會處理。
+- `verification.md` §8：對自己的宣稱也用同一標準——稱某工具或腳本「已涵蓋」某些步驟時要附正向對照與實際呼叫清單；只有負面結果的探測無法證明工具可用。

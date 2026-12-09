@@ -1,7 +1,7 @@
 ---
 name: graphiti-mcp
 description: 透過 Graphiti MCP 查詢、查證、寫入和維護時間感知的知識圖譜。適用於對話封存、來源追溯、事實更新及清理。
-version: 17
+version: 18
 ---
 
 # Graphiti MCP
