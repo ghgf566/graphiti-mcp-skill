@@ -13,7 +13,7 @@ references/conversation-time.md 對話封存的時間、切段與查重
 references/fact-review.md       入庫後檢查、事實修正、時間校正
 references/verification.md      查證規範：證據階梯、空結果成因、時間語意、報告等級
 references/write-protocol.md    寫入協定：名稱文法、述語表、寫入憑證、寫入後回讀
-tools/probe_census.py           能力探測與全圖彙整（唯讀）
+tools/probe_census.py           能力探測與搜尋樣本彙整（唯讀）
 CHANGELOG.md                    版本史；SKILL.md frontmatter 的 version 欄位是當前版本
 ```
 
@@ -37,11 +37,11 @@ CHANGELOG.md                    版本史；SKILL.md frontmatter 的 version 欄
 python3 tools/probe_census.py <group_id> [--server graphiti] [--config /var/minis/mcp-servers/servers.json]
 ```
 
-只發唯讀呼叫。輸出兩段：能力探測（回傳形狀、四種 `status`、各工具欄位清單、`max_nodes` 上限、`entity_types` 語意、episode 時間替代路徑）與聚合彙整（時間欄位填充率、述語基數、四元組重複測試、實體標籤）。
+只發唯讀呼叫。輸出兩段：能力探測（回傳形狀、實際回傳的 `status`、各工具欄位清單、`max_nodes` 上限、`entity_types` 語意、episode 時間替代路徑）與聚合彙整（時間欄位填充率、述語基數、四元組重複測試、實體標籤）。
 
-聚合筆數是否為全圖，取決於 `--max-facts` 與部署上限：腳本會輸出截斷與飽和判斷。實測某部署 `max_facts` 不封頂 10，傳 500 或 1000 都回該群組邊總數，且不同查詢詞回傳同一組 UUID——此時即全圖計數，可與後端唯讀查詢對表。預設值過小會截斷，這是過去記錄出現「211 條／160 述語」與「221 條／167 述語」兩種數字的真正原因，不是查詢集差異。
+彙整按 UUID 合併搜尋結果，並報告各次查詢是否觸及上限、是否得到相同集合。全圖結論需另核對同群組、同時段的後端清單。欄位缺失與已知空陣列分別計算。
 
-腳本預設**關閉 TLS 驗證**（部署常用自簽憑證），並從 `--config` 指向的設定檔直讀 `Authorization`。遇到 HTTP 401 時會提示成因與排除方式：多數不是金鑰壞了，而是長駐 MCP daemon 快取了舊憑證。
+腳本預設驗證 TLS。私有 CA 可透過 `SSL_CERT_FILE` 指定；自簽測試環境可顯式傳 `--insecure`。HTTP 401 時核對此設定檔的 Authorization 與閘道授權。
 
 ## 與後端對表
 

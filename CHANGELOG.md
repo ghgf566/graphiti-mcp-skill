@@ -2,6 +2,12 @@
 
 改動規範時提高版本，並寫明改了什麼、依據哪次實測。共享圖譜中的舊節點由舊版規則產出，沒有版本對照就無法判斷該用哪套規則解讀。
 
+## v23 — 2026-12-09
+
+- 更正 v18 對測試群組的判讀。早期搜尋為空，後端其後確認同一筆 episode 已入庫。圖譜佇列及原文封存權限分開查證。
+- 依後端修復經驗補上端點、雙向來源引用與向量驗證。更正跨主機並存、日期範圍與離線補送的判斷。
+- 修正探測腳本的錯誤回應、缺欄、集合覆蓋及缺失端點統計；預設驗證 TLS，探測限於指定群組。
+
 ## v17 — 2026-12-09
 
 由第二輪冷啟動測試（探測與腳本批評）驅動。該 agent 逐項對照 §11 與腳本原始碼，並獨立重現了 32 episodes／193 entities／221 edges 三項全圖計數，與後端圖資料庫查詢完全一致。以下更正經本小姐獨立重現。
@@ -194,5 +200,5 @@ server 端 Codex 唯讀對表推翻 Minis 端四條宣稱，Minis 端逐條覆�
 **修復動作**：補 `DOCUMENTED_VERSION` 邊使 specification 涵蓋 v13–v18（各一條，重複的一條已刪）；以 `edit_summary` 原地更新 v13–v18、specification、`Graphiti MCP 服務`、群組統計四組摘要，未觸發重新抽取。
 
 **新增**
-- `tools.md`：群組由部署端配置，客戶端不能自行建立。實測以新群組名稱呼叫 `add_memory` 回 `queued for processing`，但 4 分鐘以上 `get_episodes`、`search_nodes`、`search_memory_facts` 全部回空且無錯誤；`archive_source` 對該群組回 `archive_access_denied`。隔離測試群組需要部署端配置，`queued` 不代表會處理。
+- **此項結論已由 v23 後端回讀更正。** v18 原記錄：群組由部署端配置，客戶端不能自行建立。實測以新群組名稱呼叫 `add_memory` 回 `queued for processing`，但 4 分鐘以上 `get_episodes`、`search_nodes`、`search_memory_facts` 全部回空且無錯誤；`archive_source` 對該群組回 `archive_access_denied`。隔離測試群組需要部署端配置，`queued` 不代表會處理。
 - `verification.md` §8：對自己的宣稱也用同一標準——稱某工具或腳本「已涵蓋」某些步驟時要附正向對照與實際呼叫清單；只有負面結果的探測無法證明工具可用。

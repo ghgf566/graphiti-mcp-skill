@@ -5,9 +5,9 @@
 | 工具 | 正確用法與驗證 |
 |---|---|
 | get_status | 傳空物件，確認 MCP 及資料庫連線。成功只代表連線，不能證明特定群組或 episode 存在。 |
-| search_nodes | 傳 query、group_ids，可用 entity_types 限定標籤、max_nodes 限量，以及 center_node_uuid 優先找中心附近的結果。用來確認正規名稱及 UUID；排名不能證明同名實體是同一個。`max_nodes` 由底層搜尋封頂，實測傳 9、10、11、20、100 分別回 9、10、10、10、10 筆，需要更多候選要換查詢詞分批再依 UUID 去重。`entity_types` 是標籤篩選，標籤比對**大小寫敏感**（`Entity` 有命中、`entity` 回 0），清單混入不存在的型別會讓整個查詢回 0，這不代表篩選失效。標籤是否存在取決於部署端有沒有配置實體型別。 |
-| search_memory_facts | 傳 query、group_ids。可用 edge_types、center_node_uuid、max_facts 和 valid_at_after / valid_at_before / invalid_at_after / invalid_at_before 約束搜尋。核對 valid_at、invalid_at 與查找時點。需要檢查系統何時標記過期時，另讀 expired_at。搜尋可能仍回傳過期邊，回傳不代表現行有效。**max_facts 上限依部署而定**：實測某部署不封頂 10，傳 500 或 1000 都回該群組邊總數，且不同查詢詞回傳同一組 UUID——此時它是全圖計數而非樣本；反之預設值過小（如 100）會截斷聚合結果。判斷方式：回傳筆數等於 max_facts 即已被截斷。時間窗篩選生效，可用來計數失效標記。 |
-| get_episodes | 傳 group_ids 和 max_episodes 取近期 episode。核對標題、UUID、事件時間和來源。有限筆數的清單找不到舊資料時，在可用時使用已授權的精確唯讀查詢，或從可讀的封存索引核對。回傳欄位可能只有 `content`、`created_at`、`group_id`、`name`、`source`、`source_description`、`uuid`，不含 `valid_at` 或 `reference_time`；此時 episode 的參考時間改由來源鄰接或摘要讀取介面取得，見 [查證規範](verification.md) 第四節，不得以 `created_at` 代填事件時間。它回傳的 `source_description` 是定位清單，不需要先有節點 UUID，是盤點整個群組來源的唯一一次性途徑。**筆數語意**：小批查（例如 max_episodes=3）可避免回傳體積過大，但當回傳筆數小於 `max_episodes`，代表已取得該群組的完整清單——這是唯一能用 MCP 對上後端 episode 計數的條件，只照小批建議做就永遠拿不到該計數。 |
+| search_nodes | 傳 query、group_ids，可用 entity_types 限定標籤、max_nodes 限量，以及 center_node_uuid 優先找中心附近的結果。用來確認正規名稱及 UUID；排名不能證明同名實體是同一個。`max_nodes` 由底層搜尋封頂，實測傳 9、10、11、20、100 分別回 9、10、10、10、10 筆，需要更多候選要換查詢詞分批再依 UUID 去重。`entity_types` 是標籤篩選，標籤比對**大小寫敏感**（`Entity` 有命中、`entity` 回 0），混合標籤在此次重測回傳工具內層 error。區分成功的空清單、錯誤和缺少欄位。標籤是否存在取決於部署端有沒有配置實體型別。 |
+| search_memory_facts | 傳 query、group_ids。可用 edge_types、center_node_uuid、max_facts 和 valid_at_after / valid_at_before / invalid_at_after / invalid_at_before 約束搜尋。核對 valid_at、invalid_at 與查找時點。需要檢查系統何時標記過期時，另讀 expired_at。搜尋可能仍回傳過期邊，回傳不代表現行有效。**max_facts 上限依部署而定**：先比較不同上限和查詢詞的 UUID 集合。觸及上限表示可能截斷。要宣稱全圖覆蓋，須與同群組、同時段的全量清單對表。 |
+| get_episodes | 傳 group_ids 和 max_episodes 取近期 episode。核對標題、UUID、事件時間和來源。有限筆數的清單找不到舊資料時，在可用時使用已授權的精確唯讀查詢，或從可讀的封存索引核對。回傳欄位可能只有 `content`、`created_at`、`group_id`、`name`、`source`、`source_description`、`uuid`，不含 `valid_at` 或 `reference_time`；此時 episode 的參考時間改由來源鄰接或摘要讀取介面取得，見 [查證規範](verification.md) 第四節，不得以 `created_at` 代填事件時間。它回傳的 `source_description` 是定位清單，不需要先有節點 UUID，可作為來源盤點的起點。小批讀取可限制回傳體積；實際筆數低於上限仍須檢查服務端限制與可見範圍。 |
 | get_episode_entities | 傳 episode_uuids 陣列及 group_id。寫入後檢查抽取結果，刪除前查哪些實體和 facts 由該 episode 帶出。**回傳的邊欄位比 get_entity_edge 少**，實測缺少 `reference_time`、`expired_at`、`episodes`、`attributes`。同一條邊在不同工具的回傳形狀不一定相同，不要把某工具的欄位假設帶到另一個工具。 |
 | get_entity_edge | 傳邊的 uuid 及 group_id。核對來源與目標、fact 內容、valid_at、invalid_at，以及可用的 created_at、expired_at 和 reference_time，尤其適用於更正、引用和刪前檢查。 |
 | add_memory | 傳 name、episode_body、group_id、source、source_description，已知事件時間加 reference_time。source=json 時 episode_body 傳序列化後的 JSON 字串。新建時依伺服器 schema 的 UUID 規則，未明確支援指定新 UUID 時省略。previous_episode_uuids 只放同群組、確實相關的前文，saga 和 saga_previous_episode_uuid 只用於已確認的連續事件。custom_extraction_instructions 用於縮小抽取範圍，excluded_entity_types 用於明確排除已設定類型。update_communities 只在需要更新社群時啟用。排隊後回讀。 |
@@ -56,14 +56,18 @@ MENTIONS 的鄰接結果含 episode 的 UUID、標題、reference_time 和 sourc
 
 以下是曾在實際部署中出現的失敗模式。不同版本、後端或模型可能有不同表現，依該環境的 schema 和回讀結果判斷。
 
-- **`add_triplet` 對同一組 (source, target, relation) 去重**。既有邊還在時重建，回傳 `Triplet ... added` 但不會建立新邊，邊總數不變。要替換邊必須先 `delete_entity_edge` 再重建。
+- **`add_triplet` 對同一組 (source, target, relation) 去重**。既有邊還在時重建，回傳 `Triplet ... added` 但不會建立新邊，邊總數不變。遇到此情況，依 [寫入協定](write-protocol.md) 第八節選擇修復途徑。
 - **`add_triplet` 沒有時間欄位**，重建的邊其 `valid_at` 由抽取決定。把原始日期寫進 `fact` 文字，抽取會解析成 `valid_at`（實測重建邊拿回 `2026-12-07T09:43:18Z`，與被刪邊的原值一致）。
 - **沒有改名或刪除實體的介面**。可用工具只有 `delete_entity_edge` 與 `delete_episode`；實體只能被孤立，名稱只能靠摘要標明。
 - **寫入呼叫逾時或被中斷，不代表沒寫進去**。實測批次提交 `add_triplet` 時 shell 被 signal 9 終止、呼叫逾時，回讀發現其中部分已實際寫入；照原樣補送會做出重複邊。中斷後先回讀實際狀態再決定是否補送，補送後再回讀一次確認沒有重複。
-- **`edit_summary` 的 `not_found` 常見原因是 UUID 抄錯**，不是節點被刪。先從節點鄰接清單重新取 UUID 再試。另外 `add_triplet` 靠名稱解析，名稱對、UUID 錯時邊仍會掛到正確節點，兩者不會同時失敗——不要因為邊掛對就假設手上的 UUID 也對。- **群組由部署端配置，客戶端不能自行建立**。對未配置的群組呼叫 `add_memory` 會回 `queued for processing`，但不會被處理：實測以新群組名稱寫入後 4 分鐘以上，`get_episodes`、`search_nodes`、`search_memory_facts` 全部回空且無錯誤；`archive_source` 對該群組回 `status: archive_access_denied`。所以「先開一個隔離群組來測」不是客戶端可決定的步驟，需要部署端配置；`queued` 回覆不代表會處理。
+- **`edit_summary` 的 `not_found` 常見原因是 UUID 抄錯**，不是節點被刪。先從節點鄰接清單重新取 UUID 再試。另外 `add_triplet` 靠名稱解析，名稱對、UUID 錯時邊仍會掛到正確節點，兩者不會同時失敗——不要因為邊掛對就假設手上的 UUID 也對。
+
+- **分開查證 episode 入庫與原文封存授權。** 2026-12-09 的探測在排隊後四分鐘內查無結果，稍後以完整標題和 UUID 在目標群組回讀到該筆 episode。記錄查詢時間、群組、UUID 及建立時間，直到讀到最終結果或標明仍待確認。封存工具的群組拒絕只證明該次封存操作未獲授權。
 
 - **抽取佇列延遲可達一小時以上**。實測 22 萬位元組的封存轉錄提交後，約 75 分鐘才從 `queued` 變成可回讀，期間 `get_episodes` 筆數與事實邊計數完全不變、無任何錯誤。等待期間不要把「計數沒變」解讀成寫入失敗或圖譜沒資料；也不要因為等待就重送同一筆。
-- **抽取會自行建立新節點與新述語，不一定沿用既有慣例**。實測單一封存新增 18 個節點與 18 種述語，其中版本節點被建成裸名（`v13`）而非既有的 `graphiti-mcp skill v13`，版本鏈掛到錯誤的父節點。寫入後要逐項回讀命名與邊實際掛在哪個節點。- **抽取輸出截斷**。約 1,500 字以上的 episode 曾出現 structured-output 的 finish_reason=length。即使模型的輸入 context 裝得下，抽取輸出仍可能被截斷。把約 1,500 字當作該類部署的保守分段參考。長文留在封存來源，寫入短摘要，必要時拆成可獨立驗證的小節，沿用其原始討論時段和不同的來源定位。看到截斷先確認是否部分落地，再縮短尚未成功的部分。
+- **抽取會自行建立新節點與新述語，不一定沿用既有慣例**。實測單一封存新增 18 個節點與 18 種述語，其中版本節點被建成裸名（`v13`）而非既有的 `graphiti-mcp skill v13`，版本鏈掛到錯誤的父節點。寫入後要逐項回讀命名與邊實際掛在哪個節點。
+
+- **抽取輸出截斷**。約 1,500 字以上的 episode 曾出現 structured-output 的 finish_reason=length。即使模型的輸入 context 裝得下，抽取輸出仍可能被截斷。把約 1,500 字當作該類部署的保守分段參考。長文留在封存來源，寫入短摘要，必要時拆成可獨立驗證的小節，沿用其原始討論時段和不同的來源定位。看到截斷先確認是否部分落地，再縮短尚未成功的部分。
 - **搜尋短詞**。用一兩個具辨識度的短詞、實體名或簡短別名做語意回讀。長句、冒號、完整路徑曾查不中。搜尋空白時，用已知 UUID、來源索引、少量近期 episode 或已授權的精確查詢補查。避免單靠一次語意搜尋就判定未入庫。
 - **限制 get_episodes 回傳體積**。傳一個核對過的群組，小批查，例如 max_episodes=3。舊部署曾因 49 筆回傳約 46.6 MB 而造成負擔，省略群組也曾逾時。單筆若含大型全文，小批仍可能過大。此時優先用服務提供的元資料介面、已知 ID、來源索引或精確查詢。
 - **triplet 兩端都核對**。沿用既有節點時，傳兩端已查證的 UUID。曾觀察到只指定一端 UUID，另一端給新名稱時，服務靜默綁到相似的退場節點。新端點無法先解析時，可用帶來源的短 episode 建立，再回讀兩端與關係。fact 自帶明確主詞和受詞。URL 通常當來源或屬性，只有 URL 所代表的資源本身是要建模的對象時才成為實體。禁止無意的同 UUID 自環。

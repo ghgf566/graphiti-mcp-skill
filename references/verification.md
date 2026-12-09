@@ -16,14 +16,14 @@
 
 由強而弱，結論要標明採用的等級。
 
-1. **完整 UUID 回讀**。`get_entity_edge`（邊）或 `list_node_relationships` 傳 `node_uuid`（節點）。這是唯一能證明特定物件存在的證據。
+1. **完整 UUID 回讀**。`get_entity_edge`（邊）或 `list_node_relationships` 傳 `node_uuid`（節點）。有後端讀取權時亦可按群組與完整 UUID 精確查證。
 2. **完整正規名稱定位**。`list_node_relationships` 傳 `node_name`，比對完整名稱，大小寫不拘。名稱片段會回 `node_not_found`，不能當成節點不存在。
 3. **語意排名**。`search_nodes`、`search_memory_facts` 只產生候選。排名未命中不證明不存在，命中也不證明同一性。
 4. **近期清單**。`get_episodes` 只覆蓋有限筆數，未出現不代表未入庫。
 
 要宣稱「查無」，需兩條獨立路徑都為空，且已排除第三節的四種成因。只有語意搜尋空手時，回報未查證。
 
-**先算涵蓋截止點，再談存不存在。** 查無之前依 [入庫後檢查與事實修正](fact-review.md) 第一節確認該主題在圖譜中的涵蓋截止點。算法：取該主題相關 episode 的 `reference_time` 與相關事實邊的 `valid_at`，取其中最大值即為截止點；episode 標題的段尾時間是最快的線索，但仍要以欄位值確認。比較用**事件時間**，不是 `created_at`——後者是入庫時間，補登的舊資料會把它推晚而不推進涵蓋範圍。晚於截止點的查無只能寫「圖譜未記錄／待補入庫」，不能寫「不存在」——新近交付、修正或發生的事物本來就還沒進圖譜，三條路徑全空只證明圖譜尚未涵蓋它。把「尚未入庫」寫成「不存在」會讓後續稽核去清理一筆根本沒壞的紀錄。
+**先算涵蓋截止點，再談存不存在。** 查無之前依 [入庫後檢查與事實修正](fact-review.md) 第一節確認該主題在圖譜中的涵蓋截止點。算法：取該主題相關 episode 的 `reference_time` 與相關事實邊的 `valid_at`，取其中最大值作為候選，再用來源實際涵蓋的輪次或事件確認截止點及中間缺口；episode 標題的段尾時間是最快的線索，但仍要以欄位值確認。比較用**事件時間**，不是 `created_at`——後者是入庫時間，補登的舊資料會把它推晚而不推進涵蓋範圍。晚於截止點的查無只能寫「圖譜未記錄／待補入庫」，不能寫「不存在」——新近交付、修正或發生的事物本來就還沒進圖譜，三條路徑全空只證明圖譜尚未涵蓋它。把「尚未入庫」寫成「不存在」會讓後續稽核去清理一筆根本沒壞的紀錄。
 
 ## 三、空結果的四種成因
 
@@ -31,8 +31,8 @@
 
 | 成因 | 判別 |
 |---|---|
-| 群組錯誤 | `list_node_relationships` 回 `status: group_not_found`。節點 UUID 有效但群組不對時也回這個，不會回空清單。 |
-| 名稱或 UUID 錯 | 回 `status: node_not_found`。片段名稱必然落此類。 |
+| 群組錯誤 | `list_node_relationships` 回 `status: group_not_found`。錯群組也可能回其他狀態或空清單，依部署回讀。 |
+| 名稱或 UUID 錯 | 回 `status: node_not_found`。片段也可能剛好是另一個實體的完整名稱，須核對 UUID。 |
 | 篩選過窄 | `direction`、`relationship_type`、`entity_types`、`edge_types` 收太緊。先撤掉篩選重查。 |
 | 解析路徑錯誤 | 工具回傳形狀不同。`list_node_relationships` 只回 text content，**沒有 structuredContent**；只讀 structuredContent 的客戶端會拿到空物件。 |
 
@@ -147,7 +147,7 @@
 | 邊欄位填充率 | `valid_at`、`invalid_at`、`expired_at`、`reference_time` 的非空比例，以及 `valid_at` 與 `reference_time` 不同的比例。 |
 | 四元組重複測試 | 以 (source UUID, target UUID, relation name, fact text) 比對，記錄完全重複組數，以及共用文字但端點或述語不同的邊數。 |
 
-`tools/probe_census.py` 的前半段跑能力探測（`get_status`、逐工具 `outputSchema` 有無、含正向對照的 `status` 探測、各工具欄位清單、`max_nodes` 與 `max_facts` 上限及截斷偵測、`entity_types` 大小寫與混合清單語意、episode 時間替代路徑），後半段跑聚合彙整（填充率、述語基數、四元組重複、實體標籤），並輸出核對時間與查詢組數。**它不做的事**：`archive_source` 的定位→原文核對（§6 第四向）、`get_episode_entities` 全 episode 掃描、status 探測的重複執行與分布。這四項要另外執行，尤其第四向是「已驗證」等級的必要條件。聚合筆數是否為全圖，看腳本的截斷與飽和輸出，並與後端計數對表。
+`tools/probe_census.py` 的前半段跑能力探測（`get_status`、逐工具 `outputSchema` 有無、含正向對照的 `status` 探測、各工具欄位清單、`max_nodes` 與 `max_facts` 上限及截斷偵測、`entity_types` 大小寫與混合清單語意、episode 時間替代路徑），後半段跑聚合彙整（填充率、述語基數、四元組重複、實體標籤），並輸出核對時間與查詢組數。腳本只查指定群組，跨群組比較另依授權執行。**它不做的事**：`archive_source` 的定位→原文核對（§6 第四向）、`get_episode_entities` 全 episode 掃描、status 探測的重複執行與分布。這些項目要另外執行，尤其第四向是「已驗證」等級的必要條件。聚合筆數是否為全圖，須另以後端全量清單對表。
 
 探測結果要**逐憑證、逐群組**記錄，不能沿用別端結論。同一部署的不同端點可能持有不同角色：實測同一群組在一端 `archive_source get` 可用並成功重算雜湊，另一端該輪未取得封存讀取權。工具數記錄拆成原生與擴充兩個欄位（例如原生 13、擴充 3），不寫成單一數字——摘要若只寫總數，日後無法判斷是部署變更還是抽取遺漏。
 
@@ -158,11 +158,11 @@
 實例可作為解讀參考（某共享群組，2026-12-09；MCP 端以 `max_facts=1000` 取到全圖，多個不同查詢詞回傳的 UUID 集合完全相同；後端圖資料庫唯讀查詢核對為 32 episodes／193 entities／221 edges，兩端一致）：
 
 - 邊 221 條：`reference_time` 全有值；`valid_at` 僅 1 條為空；`invalid_at` 與 `expired_at` 各 9 條有值且為同一批；`valid_at` 與 `reference_time` 不同者 131 條。
-- episode 層：`get_episodes` 一律不回時間欄位，但兩條替代路徑（MENTIONS 鄰接、`edit_summary get`）對全部 32 筆都取得時間且互相一致。`get_episodes` 要對照兩個 `max_episodes` 值才能宣稱已取得完整清單。
+- episode 層：`get_episodes` 一律不回時間欄位，但兩條替代路徑（MENTIONS 鄰接、`edit_summary get`）對全部 32 筆都取得時間且互相一致。`get_episodes` 可比較不同上限的回傳量，完整性仍需全量清單或後端對表。
 - 四元組完全重複 0 組，但有 2 組共 6 條邊共用同一句描述、各自指向三個不同受詞；另有 4 條邊同 (source, target, relation name) 只有文字不同。
 - 述語 167 種／221 邊，136 種只出現一次。
 - 實體 193 個全部只有 `Entity` 標籤、`attributes` 全空；`Episodic` 只出現在 MENTIONS 鄰接節點上。
 
-**計數方法本身要查證**：`search_memory_facts.max_facts` 在此部署不封頂，預設值過小會截斷聚合結果。宣稱樣本或全圖之前，先看回傳筆數是否等於 `max_facts`，再用不同查詢詞對照 UUID 集合是否相同。
+**計數方法本身要查證**：`search_memory_facts.max_facts` 在該次測量由 500 調至 1000 時筆數相同，預設值過小會截斷聚合結果。宣稱樣本或全圖之前，先看回傳筆數是否等於 `max_facts`，再用不同查詢詞對照 UUID 集合。相同集合仍可能是同一批候選，須與同群組、同時段的後端清單對表。
 
 解讀：失效標記極少被寫入，所以「沒有 invalid_at」幾乎不能當成「事實仍有效」的證據；述語名稱幾乎不重複，所以靠述語名匹配查漏或查重都不可靠；文字相同而邊不同是常態，不是異常；episode 時間在圖譜裡存在，只是標準清單工具不暴露，別把工具沒回講成圖譜沒有。
