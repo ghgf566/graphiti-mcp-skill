@@ -110,7 +110,29 @@
 - v8–v11：經兩次全圖健檢的修訂。
 - v12：2026-12-08T00:06:04+08:00 交付。
 
-## v18 — 2026-12-09
+## v19 — 2026-12-09
+
+**新增**
+- `references/write-protocol.md`：寫入協定。正規名稱文法、述語表與對表程序、寫入憑證、快照類陳述不入庫、並存與取代的判定、寫入後回讀清單、批次寫入的中斷處理。
+- `SKILL.md`：加入寫入協定入口與五項寫入後必查項目；禁止清單新增四條（快照計數入庫、失敗探測留成節點、自我邊、無據的取代語意）。
+- `tools.md`：新增四條實測行為——寫入呼叫逾時或被中斷可能已部分落地；`edit_summary` 的 `not_found` 常見於 UUID 抄錯，且 `add_triplet` 靠名稱解析會掩蓋 UUID 錯誤；抽取佇列延遲可達 75 分鐘；抽取會自創節點與述語而不沿用既有慣例。
+
+**依據（qlab_memory，2026-12-09，本機憑證實際寫入一筆 221,975 bytes 的對話封存）**
+
+這是寫入側第一次實測。封存與提交通過：`archive_source put` 讀回 10 頁重算 SHA-256 相符；`reference_time=2026-12-09T15:33+08:00` 被接受且未補秒；episode 的 `valid_at` 與段尾一致，無八小時偏移。抽取約 75 分鐘後入庫，邊 221→257、述語 167→185、自環 0→17。八項損害逐條查證後寫入協定：
+
+1. 自環 17 條（`HAS_COMMIT_ID v13→v13`、`INSTALLED_AT v18→v18` 等，屬性被建成自我邊）
+2. 命名斷裂：新節點為裸名 `v13`–`v18`，既有為 `graphiti-mcp skill v5..v12`
+3. 版本鏈掛錯父節點：`HAS_VERSION` 指向 `Graphiti MCP 服務` 而非 specification 節點
+4. 實體解析錯誤：本機 Linux 的 SKILL.md 被掛到 Windows 安裝路徑節點
+5. 取代語意誤用：兩台主機並存的安裝，其中一條被標 `invalid_at`
+6. 快照計數被寫成永久事實（32 episodes／221 邊／167 述語，入庫當下已過時）
+7. 更正歸屬錯：v17 被記成更正了 v16 的錯，且該邊 `valid_at=None`
+8. 污染：失敗的隔離測試群組被建成實體節點
+
+本小姐自己在修復過程中也犯兩次：批次 `add_triplet` 被 signal 9 中斷後未先回讀就補送，做出重複邊（已刪除）；抄錯 v17 的 UUID 導致 `edit_summary` 回 `not_found`，而同一 UUID 的 `add_triplet` 因名稱解析仍掛對節點。兩條都寫進 `tools.md`。
+
+**修復動作**：補 `DOCUMENTED_VERSION` 邊使 specification 涵蓋 v13–v18（各一條，重複的一條已刪）；以 `edit_summary` 原地更新 v13–v18、specification、`Graphiti MCP 服務`、群組統計四組摘要，未觸發重新抽取。
 
 **新增**
 - `tools.md`：群組由部署端配置，客戶端不能自行建立。實測以新群組名稱呼叫 `add_memory` 回 `queued for processing`，但 4 分鐘以上 `get_episodes`、`search_nodes`、`search_memory_facts` 全部回空且無錯誤；`archive_source` 對該群組回 `archive_access_denied`。隔離測試群組需要部署端配置，`queued` 不代表會處理。

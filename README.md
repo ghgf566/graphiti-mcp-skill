@@ -8,10 +8,11 @@
 
 ```
 SKILL.md                        入口：連線確認、寫入流程、禁止事項
-references/tools.md             工具與可選擴充的用法、回傳形狀、已知上限
+references/tools.md             工具與部署擴充的用法、回傳形狀、已知上限
 references/conversation-time.md 對話封存的時間、切段與查重
 references/fact-review.md       入庫後檢查、事實修正、時間校正
 references/verification.md      查證規範：證據階梯、空結果成因、時間語意、報告等級
+references/write-protocol.md    寫入協定：名稱文法、述語表、寫入憑證、寫入後回讀
 tools/probe_census.py           能力探測與全圖彙整（唯讀）
 CHANGELOG.md                    版本史；SKILL.md frontmatter 的 version 欄位是當前版本
 ```
