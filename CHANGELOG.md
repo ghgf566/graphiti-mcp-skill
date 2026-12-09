@@ -110,6 +110,25 @@
 - v8–v11：經兩次全圖健檢的修訂。
 - v12：2026-12-08T00:06:04+08:00 交付。
 
+## v22 — 2026-12-09
+
+**新增**
+
+- `write-protocol.md`：「手寫邊沒有來源連結」。`add_triplet` 建立的邊 `episodes` 為空陣列，新建節點也不會獲得 `MENTIONS`，追溯四向斷兩向（`edge → episode`、`node → episode`）。這是工具行為，不是寫錯。所以手寫事實的 `fact` 文字必須自帶定位：封存定位、依據的 episode UUID，或可重現的觀測（實測輸出、檔案 SHA-256、git commit）。
+- `probe_census.py`：`edges with empty episodes` 改為輸出比例，並列出無來源邊的述語分布。
+
+**依據**
+
+某群組 250 條邊實測：**238 條有來源連結、12 條 `episodes=[]`（4.8%）**，12 條全部對應 `add_triplet` 手寫邊。述語分布：`DOCUMENTED_VERSION` 8、`INSTALLED_AT`／`HAS_FILE`／`CURRENT_VERSION`／`LOCATED_AT` 各 1。
+
+逐條檢查 fact 文字：10 條含 commit 或 SHA 錨點、12 條全含日期。所以定位錨點存在，只是不在圖上——`add_memory` 抽取的邊來源完整但內容由模型決定，手寫邊內容精確但來源全無，兩者缺的不一樣。
+
+**這是同一條教訓第二次出現**：`probe_census.py` 第 269 行本來就輸出 `edges with empty episodes`，本輪用 scratch 腳本查證，根本沒跑探測腳本，所以這個盲點一直存在卻沒被看見。第一次是規則寫在 `tools.md` 沒去查，第二次是工具已經算了這個指標沒去跑。**規則和工具都在，缺席的是「先用現成的」這個動作。** 所以這次的修法是把指標做得更刺眼（加比例與述語分布），而不是再加規則。
+
+**圖譜側**：全圖唯一真零邊節點 `768 維 Embedding`（`cacab840-…`）摘要標明狀態——無入邊、出邊、MENTIONS；雙機搬遷 episode 正文有同名文字但圖上無連結，不能作為追溯依據；建立與失去連結的原因無法確認（可能途徑：早期清空或 `delete_episode` 級聯移除邊但未移除節點，未證實）。MCP 無刪實體介面，也無手動建立 MENTIONS 的介面，此節點無法接回來源。
+
+---
+
 ## v21 — 2026-12-09
 
 **新增**

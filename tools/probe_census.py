@@ -266,7 +266,16 @@ def main():
     for k in ("valid_at", "invalid_at", "expired_at", "reference_time", "created_at"):
         print("  %-14s non-null %3d/%d" % (k, sum(1 for e in E if e.get(k)), len(E)))
     print("  valid_at != reference_time : %d" % sum(1 for e in E if e.get("valid_at") != e.get("reference_time")))
-    print("  edges with empty episodes  : %d" % sum(1 for e in E if not e.get("episodes")))
+    noep = [e for e in E if not e.get("episodes")]
+    print("  edges with empty episodes  : %d/%d (%.1f%%)" % (
+        len(noep), len(E), 100.0 * len(noep) / len(E) if E else 0))
+    if noep:
+        # add_triplet 手寫的邊沒有來源連結：edge→episode 與 node→episode 兩向直接斷裂。
+        # 這些事實只能靠 fact 文字自帶定位，否則無法追溯。
+        nc = collections.Counter(e["name"] for e in noep)
+        print("    無來源的述語:", dict(nc.most_common()))
+        print("    這些邊由 add_triplet 建立，無 MENTIONS、episodes 為空；"
+              "fact 文字未含定位者視為無法追溯")
 
     # 欄位可能為 null：§11 已記錄 valid_at 會缺失，name 與 fact 也沒有保證。
     # 未正規化時下面的 Counter 會整段崩掉，讓人以為腳本壞了而不是圖譜有缺陷。

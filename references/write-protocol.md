@@ -66,6 +66,16 @@ source:     <封存定位或 commit SHA>
 
 `resolution: 未解析` 時擋掉或標為暫定，不直接寫入。重點不是流程好看，而是讓稽核能分辨哪些紀錄是沒做解析就進庫的。
 
+### 手寫邊沒有來源連結
+
+`add_triplet` 建立的邊 `episodes` 是空陣列，新建節點也不會獲得 `MENTIONS`。實測某群組 250 條邊中 12 條 `episodes=[]`，全部對應手寫邊。
+
+後果是追溯四向斷兩向：`edge → episode` 與 `node → episode` 直接走不通，`list_node_relationships` 也查不到該節點的來源。這是工具行為，不是寫錯。
+
+所以**手寫事實的 `fact` 文字必須自帶定位**：寫入依據的封存定位（`sha256-<64 hex>`）、依據的 episode UUID、或可重現的觀測（`tools/list` 實測、檔案 SHA-256、git commit）。只寫結論的事實等於無法追溯。
+
+比對：經 `add_memory` 抽取的事實自動帶 `episodes` 與 MENTIONS，來源連結完整，但內容由模型決定、可能曲解。手寫正好相反——內容精確、來源全無。兩者都要回讀，缺的不一樣。
+
 ## 六、寫入後驗證
 
 寫入的風險在抽取階段，提交成功只代表排隊。逐項回讀：
